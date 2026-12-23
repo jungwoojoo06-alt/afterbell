@@ -711,8 +711,7 @@ html[data-s] body>:not(#classic){display:none!important}
 #classic #ovWait{display:none}
 #simt svg{width:18px;height:18px;flex:none}
 </style>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26' fill='none' stroke='%238b93ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h18M6.5 20c1-3 .5-9 3-12 2-2.3 5-2.3 7 0 2.5 3 2 9 3 12M13 3.2v2M11.3 23.3h3.4'/%3E%3C/svg%3E">
-<style>#upd{display:none!important}</style></head>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26' fill='none' stroke='%238b93ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h18M6.5 20c1-3 .5-9 3-12 2-2.3 5-2.3 7 0 2.5 3 2 9 3 12M13 3.2v2M11.3 23.3h3.4'/%3E%3C/svg%3E"></head>
 <body>
 <canvas id="cv" aria-hidden="true"></canvas>
 <canvas id="gl" role="img" aria-label="Mountains drawn from a year of Nasdaq closes, with lightning on each drop of 3 percent or more"></canvas>
@@ -811,6 +810,9 @@ html[data-s] body>:not(#classic){display:none!important}
    <div class="out" id="wiO"></div>
   </div>
  </div>
+ <div class="card" id="mvC" style="margin-top:16px"><h2><span class="chip" style="--c:var(--ac)"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="2"/><rect x="15" y="9" width="6" height="11" rx="1.5"/><path d="M6 18h6"/></svg></span>Use your numbers on another device</h2>
+  <p class="mut" style="margin:0 0 12px;max-width:65ch">Your cash, trades and dates stay in this browser. A private link copies them to your phone or another computer.</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="mvB">Copy private link</button><button type="button" id="mvYes" class="pri" hidden>Use these numbers</button><button type="button" id="mvNo" hidden>Keep mine</button></div><input id="mvL" readonly hidden aria-label="Private link" style="width:100%;margin-top:10px"><p id="mvMsg" role="status" style="margin:10px 0 0;max-width:65ch"></p></div>
 </section>
 <section class="page" id="p-alerts">
  <div class="g g21">
@@ -868,7 +870,7 @@ const chip=(k,c)=>'<span class="chip" style="--c:var('+c+')">'+ic(k)+'</span>';
 const KC={hi:'--bad',go:'--up','':'--ac'};
 const PAGES={overview:'Overview',charts:'Charts',rebuy:'Rebuy plan',race:'#1 race',calendar:'Calendar',backtest:'Backtest',assets:'Assets',alerts:'Alerts',manual:'Manual'};
 let D=JSON.parse($('snap').textContent),RANGE=126,cashStart=null,trades=[],db=null;
-const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const ME=new URLSearchParams(location.search).has('me'),store={get(k){try{return JSON.parse(localStorage.getItem(ME?'me:'+k:k))}catch(e){return null}},set(k,v){try{localStorage.setItem(ME?'me:'+k:k,JSON.stringify(v))}catch(e){}}};if(ME){document.title='My Afterbell';document.querySelector('.logo span').textContent='My Afterbell'}
 const live=()=>{const L=D.live||{},la=L[D.leader]||{},li=L['^IXIC']||{},lv=L['^VIX']||{};return{px:la.price??D.leader_close,prev:la.prev,ixp:li.price??D.ixic_close,ixprev:li.prev,ixc:li.price&&li.prev?(li.price/li.prev-1)*100:D.ixic_change,vix:lv.price??D.vix,vprev:lv.prev,time:la.time}};
 const cap=()=>cashStart??D.capital_usd;
 const crisis=()=>D.mode==='CRISIS'||D.mode==='PANIC';
@@ -1191,12 +1193,25 @@ trades=store.get('jd-trades')||[];cashStart=store.get('jd-cash');USEREV=store.ge
 const REFRESH='';let MCP=null,waitGen=null,updT=null;
 const mcpP=(async()=>{try{MCP=await window.claude?.use?.('mcp')}catch(e){}return MCP})();
 function updDone(t){const b=$('upd');b.disabled=false;b.classList.remove('spin');b.lastChild.textContent='Update now';$('updmsg').textContent=t||''}
-$('upd').addEventListener('click',async()=>{const b=$('upd');b.disabled=true;b.classList.add('spin');b.lastChild.textContent='Updating';$('updmsg').textContent='Starting your refresh task.';
- const mcp=MCP||await Promise.race([mcpP,new Promise(r=>setTimeout(()=>r(null),8000))]);
- if(!mcp){updDone('Update is not available in this view. Prices still refresh every day after the US close.');return}
- try{await mcp.callTool('Claude Code Remote','fire_trigger',{trigger_id:REFRESH});waitGen=D.generated_at;$('updmsg').textContent='Getting fresh prices. This takes 2 to 3 minutes and the page fills in by itself.';clearTimeout(updT);updT=setTimeout(()=>{if(waitGen){waitGen=null;updDone('Still running. Check back in a few minutes.')}},360000)}
- catch(e){const c=e&&e.code;updDone(c==='rate_limited'?'Too many updates. Try again in a minute.':['not_granted','consent_required','approval_required','not_in_manifest','server_not_connected','server_not_found'].includes(c)?'Update needs permission to run your refresh task. Allow it when asked, then try again.':'Could not start the update. Try again.')}
-});
+/* GitHub writes latest.json next to this page. Reading it is all an update takes. */
+let freshAt=0;async function fresh(){freshAt=Date.now();const r=await fetch('latest.json?t='+freshAt,{cache:'no-store'});if(!r.ok)throw new Error(r.status);const x=await r.json();if(!x||!x.date||!x.leader||!x.generated_at)throw new Error('incomplete');if(new Date(x.generated_at)<=new Date(D.generated_at))return false;D=x;renderAll();return true}
+$('upd').addEventListener('click',async()=>{const b=$('upd');b.disabled=true;b.classList.add('spin');b.lastChild.textContent='Updating';clearTimeout(updT);
+ try{const n=await fresh();updDone(n?'Updated. Prices from '+hkt(D.generated_at)+'.':'You have the newest prices, from '+hkt(D.generated_at)+'. New ones arrive about every 30 minutes while the US market is open.')}catch(e){updDone('Could not get prices. Check your connection and try again.')}
+ updT=setTimeout(()=>{$('updmsg').textContent=''},9000)});
+if(/^http/.test(location.protocol)){fresh().catch(()=>{});setInterval(()=>{if(!document.hidden)fresh().catch(()=>{})},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-freshAt>120000)fresh().catch(()=>{})})}
+
+/* move your numbers: they travel in the part of the link after #, which browsers never send to a website */
+const mvSay=(t,b)=>{const m=$('mvMsg');m.textContent=t;$('mvYes').hidden=$('mvNo').hidden=!b};
+const mvPack=()=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({v:1,cash:cashStart,trades,events:USEREV})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function mvRead(q){const x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(q.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)))),day=d=>/^\d{4}-\d\d-\d\d$/.test(d),id=i=>/^[\w-]{1,40}$/.test(i),T=(v,n)=>String(v??'').slice(0,n);if(x.v!==1)throw 0;
+ return{cash:x.cash!=null&&+x.cash>=0&&isFinite(x.cash)?+x.cash:null,
+  trades:(x.trades||[]).filter(t=>t&&id(t.id)&&day(t.date)&&/^(buy|sell)$/.test(t.side)&&+t.shares>0&&+t.price>0).map(t=>({id:t.id,side:t.side,date:t.date,shares:+t.shares,price:+t.price,at:T(t.at,40)})),
+  events:(x.events||[]).filter(e=>e&&id(e.id)&&day(e.date)).map(e=>({id:e.id,date:e.date,time:/^\d\d:\d\d$/.test(e.time)?e.time:'',title:T(e.title,200),kind:T(e.kind,20),note:T(e.note,1000),remind:!!e.remind}))}}
+$('mvB').addEventListener('click',async()=>{if(cashStart==null&&!trades.length&&!USEREV.length){mvSay('Nothing to move yet. Save your cash, a trade or a date first.');return}
+ const u=location.origin+location.pathname+'?me#my='+mvPack();try{await navigator.clipboard.writeText(u);mvSay('Copied. Open it on your other device. Anyone who has this link can see your numbers, so keep it to yourself.')}catch(e){const i=$('mvL');i.hidden=false;i.value=u;i.select();mvSay('Copy this link and open it on your other device. Anyone who has it can see your numbers.')}});
+let mvIn=null;if(/^#my=/.test(location.hash)){const q=location.hash.slice(4);history.replaceState(null,'','#assets');try{mvIn=mvRead(q);mvSay('This link brings '+(mvIn.cash!=null?usd(mvIn.cash)+' starting cash, ':'')+mvIn.trades.length+(mvIn.trades.length===1?' trade':' trades')+' and '+mvIn.events.length+(mvIn.events.length===1?' date':' dates')+'. Use them here? They replace what this browser has saved.',1);setTimeout(()=>$('mvC').scrollIntoView({block:'center'}),900)}catch(e){mvSay('This link is incomplete. Copy it again on your other device.');}}
+$('mvYes').addEventListener('click',()=>{if(!mvIn)return;cashStart=mvIn.cash;trades=mvIn.trades;USEREV=mvIn.events;store.set('jd-cash',cashStart);store.set('jd-trades',trades);store.set('jd-events',USEREV);mvIn=null;renderAll();mvSay('Done. Your numbers are saved in this browser.')});
+$('mvNo').addEventListener('click',()=>{mvIn=null;mvSay('Nothing was changed.')});
 
 /* ---------- what the scenery and the simple view read ---------- */
 const sD=ds=>dParse(ds).toLocaleDateString('en-US',{month:'short',day:'numeric'}),nD=n=>n+(n===1?' day':' days'),n2=x=>Number(x).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),LN=()=>NAMES[D.leader]||D.leader;

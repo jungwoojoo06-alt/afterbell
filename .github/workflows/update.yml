@@ -1,6 +1,7 @@
 name: Update the website
 on:
   schedule:
+    - cron: "7,37 13-20 * * 1-5" # while the US market is open
     - cron: "40 21 * * 1-5" # after the US close
   push:
     branches: [main]
@@ -28,15 +29,22 @@ jobs:
       - run: pip install -r tools/requirements.txt
       # If prices can't be fetched, the page saved in this repository goes out instead.
       - run: sh tools/update.sh || git checkout -- index.html
-      - run: mkdir site && cp index.html site/
+      - run: mkdir site && cp index.html site/ && { cp latest.json site/ || true; }
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v5
+      - name: Morning email
+        if: ${{ !cancelled() && (github.event.schedule == '40 21 * * 1-5' || github.event_name == 'workflow_dispatch') }}
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MY_LINK: ${{ secrets.MY_LINK }}
+        run: python tools/send.py
       # A small note once a week keeps the schedule alive: GitHub pauses it after 60 quiet days.
       - name: Weekly note
-        if: github.event_name == 'schedule'
+        if: github.event.schedule == '40 21 * * 1-5'
         run: |
           [ "$(date -u +%u)" = 5 ] || exit 0
           date -u +%F > tools/last-week.txt
