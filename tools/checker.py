@@ -29,6 +29,15 @@ def closes(sym, days=420):
     done = q.hour >= 16 or q.date() < (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=m["gmtoffset"])).date()
     if out and out[-1][0] < q.date() and done and m.get("regularMarketPrice"):
         out.append((q.date(), m["regularMarketPrice"]))
+    # while the next session runs, that close can still be missing from the list; the day chart then names it as the previous close
+    gaps = [dt.datetime.fromtimestamp(t + m["gmtoffset"], dt.timezone.utc).date() for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c is None]
+    today = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=m["gmtoffset"])).date()
+    gaps = [g for g in gaps if g < today and g not in dict(out)]
+    if gaps and max(gaps) > max(d for d, _ in out if d < today) and q.date() == today:
+        u = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=5m" % urllib.parse.quote(sym)
+        p = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=30))["chart"]["result"][0]["meta"].get("chartPreviousClose")
+        if p:
+            out = sorted(out + [(max(gaps), p)])
     # drop today's bar if the US session is still open
     now = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=r["meta"]["gmtoffset"])
     if out and out[-1][0] == now.date() and now.hour < 16:
