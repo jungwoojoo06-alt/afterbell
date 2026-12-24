@@ -2,7 +2,9 @@ name: Update the website
 on:
   schedule:
     - cron: "7,37 13-20 * * 1-5" # while the US market is open
-    - cron: "40 21 * * 1-5" # after the US close
+    # after the US close: GitHub skips or delays many of these, so there are plenty; only the first one that runs sends the email
+    - cron: "5,20,35,50 21-23 * * 1-5"
+    - cron: "5,35 0-3 * * 2-6"
   push:
     branches: [main]
   workflow_dispatch:
@@ -13,7 +15,29 @@ permissions:
 concurrency:
   group: pages
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.go.outputs.go }}
+      evening: ${{ steps.go.outputs.evening }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      # In the evening, stop here when the day's close has been handled already.
+      - id: go
+        run: |
+          go=1; evening=0
+          case "${{ github.event.schedule }}" in
+            "5,20,35,50 21-23 * * 1-5"|"5,35 0-3 * * 2-6")
+              evening=1
+              [ "$(cat tools/last-close.txt 2>/dev/null)" = "$(date -u -d '-5 hours' +%F)" ] && go=0 ;;
+          esac
+          echo "go=$go" >> "$GITHUB_OUTPUT"; echo "evening=$evening" >> "$GITHUB_OUTPUT"; echo "go=$go evening=$evening"
   update:
+    needs: check
+    if: needs.check.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -44,19 +68,21 @@ jobs:
         if: steps.try1.outcome == 'failure'
         uses: actions/deploy-pages@v5
       - name: Morning email
-        if: ${{ !cancelled() && (github.event.schedule == '40 21 * * 1-5' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && (needs.check.outputs.evening == '1' || github.event_name == 'workflow_dispatch') }}
         env:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MY_LINK: ${{ secrets.MY_LINK }}
-        run: python tools/send.py
-      # A small note once a week keeps the schedule alive: GitHub pauses it after 60 quiet days.
-      - name: Weekly note
-        if: github.event.schedule == '40 21 * * 1-5'
+        run: python tools/send.py ${{ github.event_name == 'schedule' && '--once' || '' }}
+      # Remember which close was handled, so no second email goes out. These commits also keep GitHub from pausing the schedule.
+      - name: Remember this close
+        if: ${{ !cancelled() && (needs.check.outputs.evening == '1' || github.event_name == 'workflow_dispatch') }}
         run: |
-          [ "$(date -u +%u)" = 5 ] || exit 0
-          date -u +%F > tools/last-week.txt
+          [ -f tools/last-close.txt ] || exit 0
+          cp tools/last-close.txt /tmp/last-close.txt
+          git fetch -q origin main && git reset -q --hard origin/main
+          cp /tmp/last-close.txt tools/last-close.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tools/last-week.txt
-          git commit -m "Weekly note" && git push || true
+          git add tools/last-close.txt
+          git diff --cached --quiet || { git commit -q -m "Close handled" && git push -q; }
