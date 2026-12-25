@@ -28,12 +28,12 @@ jobs:
       # In the evening, stop here when the day's close has been handled already.
       - id: go
         run: |
-          go=1; evening=0
-          case "${{ github.event.schedule }}" in
-            "5,20,35,50 21-23 * * 1-5"|"5,35 0-3 * * 2-6")
-              evening=1
-              [ "$(cat tools/last-close.txt 2>/dev/null)" = "$(date -u -d '-5 hours' +%F)" ] && go=0 ;;
-          esac
+          # The clock decides, not the planned time: GitHub often starts a daytime run hours late, and that one can send the email too.
+          go=1; evening=0; h=$(date -u +%-H)
+          if [ "${{ github.event_name }}" = schedule ] && { [ "$h" -ge 21 ] || [ "$h" -lt 12 ]; }; then
+            evening=1
+            if [ "$(cat tools/last-close.txt 2>/dev/null)" = "$(date -u -d '-12 hours' +%F)" ]; then go=0; fi
+          fi
           echo "go=$go" >> "$GITHUB_OUTPUT"; echo "evening=$evening" >> "$GITHUB_OUTPUT"; echo "go=$go evening=$evening"
   update:
     needs: check
